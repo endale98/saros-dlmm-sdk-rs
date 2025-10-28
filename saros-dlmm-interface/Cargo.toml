@@ -1,0 +1,35 @@
+[package]
+name = "saros-dlmm-interface"
+version.workspace = true
+edition.workspace = true
+description = "Saros DLMM interface with embedded CLI and optional web dashboard"
+
+# Define binary entry
+[[bin]]
+name = "saros-dlmm-interface"
+path = "src/main.rs"
+
+[dependencies]
+async-trait.workspace = true
+# workspace dependencies
+tokio.workspace = true
+anyhow.workspace = true
+solana-client.workspace = true
+solana-sdk.workspace = true
+spl-token.workspace = true
+ahash.workspace = true
+
+mpl-token-metadata = { version = "5.1.1" }
+
+axum = { version = "0.8.6", features = ["ws", "macros"] }
+clap = { version = "4.1.0", features = ["derive"] }
+dotenv = { version = "0.15.0" }
+serde = { version = "1.0", features = ["derive"] }
+tower-http = { version = "0.6.6", features = ["fs", "cors"] }
+tracing-subscriber = "0.3.20"
+tracing = "0.1.40"
+serde_json = "1.0.96"
+
+# internal crates
+saros-sdk.workspace = true
+liquidity-book.workspace = true

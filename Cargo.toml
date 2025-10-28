@@ -1,6 +1,14 @@
 [workspace]
 resolver = "2"
-members = ["saros-dlmm", "saros-sdk", "liquidity-book", "rewarder-hook"]
+members = [
+    "saros-dlmm",
+    "saros-sdk",
+    "liquidity-book",
+    "rewarder-hook",
+    "saros-dlmm-interface",
+]
+
+exclude = ["saros-dlmm-interface/src/web"]
 
 [workspace.package]
 version = "0.1.0"
@@ -43,5 +51,9 @@ spl-associated-token-account = { version = "7.0.0", features = [
     "no-entrypoint",
 ] }
 spl-memo = { version = "6.0.0" }
-
 proptest = "1.4.0"
+
+saros-dlmm.path = "saros-dlmm"
+saros-sdk.path = "saros-sdk"
+liquidity-book.path = "liquidity-book"
+rewarder-hook.path = "rewarder-hook"

@@ -5,6 +5,7 @@ use crate::{
 };
 use anyhow::Result;
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SwapType {
     ExactIn,
     ExactOut,
