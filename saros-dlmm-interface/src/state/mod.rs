@@ -1,6 +1,7 @@
 mod mint_account;
 mod pair_account;
 mod pool_state;
+mod token_meta;
 mod types;
 
 use std::sync::Arc;
@@ -11,6 +12,7 @@ pub use pair_account::*;
 pub use pool_state::*;
 use solana_client::rpc_client::RpcClient;
 use solana_sdk::pubkey::Pubkey;
+pub use token_meta::*;
 pub use types::*;
 
 pub struct State {
@@ -46,5 +48,19 @@ impl State {
         .expect("spawn_blocking failed")?;
 
         Ok(pair_account)
+    }
+
+    pub async fn generate_token_state(
+        client: Arc<RpcClient>,
+        mint_key: Pubkey,
+    ) -> Result<TokenMeta> {
+        let token_state = tokio::task::spawn_blocking(move || {
+            // ---- run in a separate thread, safe with runtime ----
+            TokenMeta::fetch(client.clone(), mint_key)
+        })
+        .await
+        .expect("spawn_blocking failed")?;
+
+        Ok(token_state)
     }
 }

@@ -24,9 +24,9 @@ use tower_http::{
 
 use solana_client::rpc_client::RpcClient;
 
-use crate::app::{AppConfig, AppContext, CacheToken};
+use crate::app::{AppConfig, AppContext};
 use crate::dlmm;
-use crate::state::QuoteRequest;
+use crate::state::{QuoteRequest, TokenMeta, TokenResponse};
 use crate::{
     dlmm::{DLMMClient, DLMMClientInterface, DLMMClientService},
     state::QuoteParams,
@@ -106,110 +106,19 @@ async fn get_pair(
         }
     };
 
-    let pair_state = dlmm_client.pair.clone();
-    let mint_a = pair_state.token_mint_x;
-    let mint_b = pair_state.token_mint_y;
-
-    // Step 2: Try read from cache first
-    {
-        let cache = ctx.token_meta_cache.read().await;
-        if let (Some(a_cache), Some(b_cache)) = (cache.get(&mint_a), cache.get(&mint_b)) {
-            info!(
-                "🧠 Using cached metadata for {} / {}",
-                a_cache.metadata.symbol, b_cache.metadata.symbol
-            );
-            return Json(json!({
-                "status": "ok",
-                "token_a": {
-                    "symbol": a_cache.metadata.symbol,
-                    "mint": a_cache.metadata.mint.to_string(),
-                    "decimals": a_cache.decimals
-                },
-                "token_b": {
-                    "symbol": b_cache.metadata.symbol,
-                    "mint": b_cache.metadata.mint.to_string(),
-                    "decimals": b_cache.decimals
-                },
-                "pool_id": pair_address
-            }));
-        }
-    }
-    // Step 3: Otherwise fetch from RPC
     info!("🔍 Fetching metadata from RPC for pair {}", pair_address);
 
-    let token_a_data = match ctx.rpc_client.get_account(&mint_a) {
-        Ok(acc) => acc.data,
-        Err(e) => return Json(json!({ "error": format!("Failed to get token A: {}", e) })),
-    };
-
-    let token_b_data = match ctx.rpc_client.get_account(&mint_b) {
-        Ok(acc) => acc.data,
-        Err(e) => return Json(json!({ "error": format!("Failed to get token B: {}", e) })),
-    };
-
-    let token_a_decimals = spl_token::state::Mint::unpack(&token_a_data)
-        .map(|m| m.decimals)
-        .unwrap_or(6);
-    let token_b_decimals = spl_token::state::Mint::unpack(&token_b_data)
-        .map(|m| m.decimals)
-        .unwrap_or(6);
-
-    let token_a_meta = match ctx.get_token_metadata(&mint_a) {
-        Ok(Some(meta)) => meta,
-        Ok(None) => {
-            return Json(json!({ "error": "Token A metadata not found" }));
-        }
+    let [mint_a_meta, mint_b_meta] = match ctx.fetch_pair_token_info(&dlmm_client).await {
+        Ok(mints) => mints,
         Err(e) => {
-            return Json(json!({ "error": format!("Failed to get token A metadata: {}", e) }));
+            return Json(json!({ "error": format!("Failed to get token info: {}", e) }));
         }
     };
-    let token_b_meta = match ctx.get_token_metadata(&mint_b) {
-        Ok(Some(meta)) => meta,
-        Ok(None) => {
-            return Json(json!({ "error": "Token B metadata not found" }));
-        }
-        Err(e) => {
-            return Json(json!({ "error": format!("Failed to get token B metadata: {}", e) }));
-        }
-    };
-
-    // Step 4: Write to cache for next time
-    {
-        let mut cache = ctx.token_meta_cache.write().await;
-        cache.insert(
-            mint_a,
-            CacheToken {
-                metadata: token_a_meta.clone(),
-                decimals: token_a_decimals,
-            },
-        );
-        cache.insert(
-            mint_b,
-            CacheToken {
-                metadata: token_b_meta.clone(),
-                decimals: token_b_decimals,
-            },
-        );
-    }
-
-    info!(
-        "✅ Cached fresh metadata for {} / {}",
-        token_a_meta.symbol, token_b_meta.symbol
-    );
-
-    info!(
-        "🪙 Pair {}: {} ({}) / {} ({})",
-        pair_address,
-        token_a_meta.symbol,
-        token_a_meta.mint,
-        token_b_meta.symbol,
-        token_b_meta.mint
-    );
 
     Json(json!({
         "status": "ok",
-        "token_a": { "symbol": token_a_meta.symbol, "mint": token_a_meta.mint.to_string(), "decimals": token_a_decimals },
-        "token_b": { "symbol": token_b_meta.symbol, "mint": token_b_meta.mint.to_string(), "decimals": token_b_decimals },
+        "token_a": { "symbol": mint_a_meta.symbol, "mint": mint_a_meta.mint.to_string(), "decimals": mint_a_meta.decimals },
+        "token_b": { "symbol": mint_b_meta.symbol, "mint": mint_b_meta.mint.to_string(), "decimals": mint_b_meta.decimals },
         "pool_id": pair_address
     }))
 }

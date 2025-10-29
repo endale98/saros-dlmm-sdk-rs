@@ -18,10 +18,11 @@ dev:
     @echo "💻 Watching web + 🦀 backend concurrently..."
     cd {{web_dir}} && yarn install --silent
     npx concurrently \
+        --kill-others-on-fail \
         --names "💻 WEB,🦀 API" \
         --prefix-colors "cyan.bold,yellow.bold" \
         "cd {{web_dir}} && yarn build --watch" \
-        "cd {{backend_dir}} && cargo run -- start --web"
+        "cd {{backend_dir}} && cargo watch -x 'run -- start --web'"
 
 # 💻 Frontend only (useful for UI tweaks)
 web:

@@ -6,9 +6,10 @@ use solana_client::rpc_client::RpcClient;
 use solana_sdk::pubkey::Pubkey;
 use tokio::task;
 use tokio::{sync::RwLock, time::Instant};
+use tracing::info;
 
 use crate::dlmm::DLMMClient;
-use crate::state::{MintAccount, PairAccount, PoolState, State};
+use crate::state::{MintAccount, PairAccount, PoolState, State, TokenMeta};
 
 #[derive(Clone)]
 pub struct CachedPool {
@@ -43,12 +44,6 @@ impl Default for AppConfig {
 }
 
 #[derive(Clone)]
-pub struct CacheToken<T> {
-    pub metadata: T,
-    pub decimals: u8,
-}
-
-#[derive(Clone)]
 pub struct Cached<T> {
     pub value: Arc<T>,
     pub last_updated: Instant,
@@ -75,7 +70,7 @@ pub struct AppContext {
     pub pair_accounts: Arc<RwLock<HashMap<Pubkey, Cached<PairAccount>>>>,
     pub pool_states: Arc<RwLock<HashMap<Pubkey, Cached<Option<PoolState>>>>>,
     pub mint_accounts: Arc<RwLock<HashMap<Pubkey, Cached<MintAccount>>>>,
-    pub token_meta_cache: Arc<RwLock<HashMap<Pubkey, CacheToken<Metadata>>>>,
+    pub token_meta_cache: Arc<RwLock<HashMap<Pubkey, Cached<TokenMeta>>>>,
 }
 
 impl AppContext {
@@ -136,81 +131,45 @@ impl AppContext {
         Ok(client)
     }
 
-    // pub async fn fetch_pool_and_bins(
-    //     &self,
-    //     client: &Arc<DLMMClient>,
-    // ) -> anyhow::Result<(PoolState, Vec<Bin>)> {
-    //     let dlmm_client = self.get_or_spawn_client(*client.key()).await;
-    //     // let account_keys = dlmm_client.get_accounts_to_update();
-    //     // let pair_state = self.rpc_client.get
+    pub async fn fetch_pair_token_info(
+        &self,
+        dlmm_client: &Arc<DLMMClient>,
+    ) -> Result<[TokenMeta; 2]> {
+        let mut mint_a_state = TokenMeta::default();
+        let mut mint_b_state = TokenMeta::default();
 
-    //     // let (pool, bins) = dlmm_client.update(&combined_data)?;
+        let mut token_cache = self.token_meta_cache.write().await;
+        let ttl = self.config.cache_ttl.token_ttl;
 
-    //     Ok((pool, bins))
-    // }
+        let mint_x = dlmm_client.pair.token_mint_x;
+        let mint_y = dlmm_client.pair.token_mint_y;
 
-    // pub fn get_accounts_data(&self, account_keys: Vec<Pubkey>) -> Option<Vec<u8>> {
-    //     let accounts = self
-    //         .rpc_client
-    //         .get_multiple_accounts(&account_keys)
-    //         .expect("Failed to get multiple accounts");
+        if let Some(cached_mint_x) = token_cache.get(&mint_x) {
+            if !cached_mint_x.is_expired(ttl) {
+                info!("Using cached token meta for mint_x: {:?}", mint_x);
+                mint_a_state = cached_mint_x.value.as_ref().clone();
+            } else {
+                // ⚡ cleanup lazy
+                token_cache.remove(&mint_x);
+            }
+        } else {
+            mint_a_state = State::generate_token_state(self.rpc_client.clone(), mint_x).await?;
+            token_cache.insert(mint_x, Cached::new(mint_a_state.clone()));
+        }
 
-    //     let mut combined_data = Vec::new();
-    //     for account in accounts {
-    //         if let Some(acc) = account {
-    //             combined_data.extend_from_slice(&acc.data);
-    //         } else {
-    //             return None; // If any account is missing, return None
-    //         }
-    //     }
-    //     Some(combined_data)
-    // }
+        if let Some(cached_mint_y) = token_cache.get(&mint_y) {
+            if !cached_mint_y.is_expired(ttl) {
+                info!("Using cached token meta for mint_y: {:?}", mint_y);
+                mint_b_state = cached_mint_y.value.as_ref().clone();
+            } else {
+                // ⚡ cleanup lazy
+                token_cache.remove(&mint_y);
+            }
+        } else {
+            mint_b_state = State::generate_token_state(self.rpc_client.clone(), mint_y).await?;
+            token_cache.insert(mint_y, Cached::new(mint_b_state.clone()));
+        }
 
-    // Refresh pool data if expired or flagged for update
-    // pub async fn maybe_refresh(&self, dlmm_client: &Arc<DLMMClient>) -> anyhow::Result<()> {
-    //     let mut last = dlmm_client.last_updateds.write().await;
-    //     let need_update = *dlmm_client.need_update.read().await;
-    //     if !need_update && last.elapsed() < self.config.cache_ttl.pool_ttl {
-    //         return Ok(());
-    //     }
-
-    //     // 🔥 Delegate fetch về AppContext
-    //     let (pool, bins) = self.fetch_pool_and_bins(dlmm_client).await?;
-
-    //     *self.pool_state.write().await = Some(pool);
-    //     *self.bins.write().await = bins;
-    //     *last = Instant::now();
-    //     *self.need_update.write().await = false;
-
-    //     Ok(())
-    // }
-
-    pub fn get_token_metadata(&self, mint: &Pubkey) -> Result<Option<Metadata>> {
-        let (metadata_pda, _) = Pubkey::find_program_address(
-            &[b"metadata", mpl_token_metadata::ID.as_ref(), mint.as_ref()],
-            &mpl_token_metadata::ID,
-        );
-
-        let account = self.rpc_client.get_account_data(&metadata_pda)?;
-
-        let metadata = Metadata::safe_deserialize(&mut &account[..])?;
-        Ok(Some(Metadata {
-            name: metadata.name,
-            symbol: metadata.symbol,
-            uri: metadata.uri,
-            key: metadata.key,
-            update_authority: metadata.update_authority,
-            mint: metadata.mint,
-            seller_fee_basis_points: metadata.seller_fee_basis_points,
-            creators: metadata.creators,
-            primary_sale_happened: metadata.primary_sale_happened,
-            is_mutable: metadata.is_mutable,
-            edition_nonce: metadata.edition_nonce,
-            token_standard: metadata.token_standard,
-            collection: metadata.collection,
-            uses: metadata.uses,
-            collection_details: metadata.collection_details,
-            programmable_config: metadata.programmable_config,
-        }))
+        Ok([mint_a_state, mint_b_state])
     }
 }

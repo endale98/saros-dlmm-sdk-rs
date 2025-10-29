@@ -26,7 +26,6 @@ use tokio::{sync::RwLock, time::Instant};
 
 use crate::state::{PairAccount, PoolState, QuoteParams, QuoteResponse};
 
-// #[derive(Clone)]
 pub struct DLMMClient {
     pub program_id: Pubkey,
     pub key: Pubkey,

@@ -2,8 +2,6 @@ use saros_sdk::math::swap_manager::SwapType;
 use serde::{Deserialize, Serialize};
 use solana_sdk::pubkey::Pubkey;
 
-
-
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct QuoteResponse {
     pub in_amount: u64,
@@ -34,4 +32,11 @@ pub struct QuoteParams {
     pub amount: u64,
     pub input_mint: Pubkey,
     pub swap_type: SwapType,
+}
+
+#[derive(Debug)]
+pub struct TokenResponse {
+    pub symbol: String,
+    pub mint: Pubkey,
+    pub decimals: u8,
 }
